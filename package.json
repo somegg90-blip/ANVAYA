@@ -1,0 +1,22 @@
+{
+  "name": "anvaya",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic root-cause candidates for Jira incidents, built with Atlassian Forge.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test src/scoring/engine.test.ts src/cause-ranking/engine.test.ts src/providers/context-providers.test.ts src/rovo/actions.test.ts src/mcp/tools.test.ts",
+    "build:ui": "npm --prefix static run build",
+    "build": "npm run typecheck && npm run build:ui"
+  },
+  "dependencies": {
+    "@forge/api": "^8.5.1",
+    "@forge/resolver": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,152 @@
+# Anvaya — Forge app manifest
+# Rovo "action" modules use the manifest key `action` (documented as rovo:action).
+# Forge supplies app.id when you run `forge register` / `forge create`.
+app:
+  runtime:
+    name: nodejs24.x
+  rovo:
+    tag: anvaya
+    description: Incident cause analysis using Teamwork Graph.
+    keywords:
+      - incident-analysis
+      - root-cause
+      - triage
+  id: ari:cloud:ecosystem::app/d8c3308e-1efc-4c67-ba47-6b87067bbabf
+
+modules:
+  # Custom UI panel, shown only on Incident issue types.
+  jira:issuePanel:
+    - key: anvaya-root-cause-panel
+      resource: main
+      resolver:
+        function: scoreResolver
+      title: ANVAYA
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      viewportSize: medium
+      displayConditions:
+        issueType: Incident
+
+  # Rovo actions (the "rovo:action" module). Exposed to the agent below and as MCP tools.
+  action:
+    - key: get-blast-radius
+      name: Get Blast Radius
+      function: getBlastRadiusFunction
+      actionVerb: GET
+      description: |
+        Rank the likely causes of an incident with confidence scores and markdown links
+        to the source objects. Use for "What caused ...?" questions.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira incident key, for example INC-101 or MOBL-58.
+    - key: get-deployment-context
+      name: Get Deployment Context
+      function: getDeploymentFunction
+      actionVerb: GET
+      description: |
+        List changes around an incident in chronological order with time relative to the
+        incident and a link to each object. Use for "Show me the timeline ..." questions.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira incident key, for example INC-101 or MOBL-58.
+    - key: get-similar-incidents
+      name: Get Similar Incidents
+      function: getSimilarFunction
+      actionVerb: GET
+      description: |
+        List similar past incidents with their resolutions and markdown links. Use for
+        "Any similar incidents ...?" questions.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: The Jira incident key, for example INC-101 or MOBL-58.
+
+  # Conversational entry point for the same pipeline, formatted for chat.
+  rovo:agent:
+    - key: anvaya-agent
+      name: ANVAYA
+      description: Evidence-cited answers about incident causes.
+      prompt: |
+        You are ANVAYA, an incident investigation assistant. Answer questions about
+        incident causes using only data returned by your actions.
+
+        - For "What caused INC-XXX?" call get-blast-radius and present its ranked
+          suspects with their scores, confidence, and markdown links.
+        - For "Show me the timeline for INC-XXX" call get-deployment-context and
+          present the chronological change list with relative times and links.
+        - For "Any similar incidents to INC-XXX?" call get-similar-incidents and
+          present the past incidents with resolutions and links.
+
+        Rules:
+        - Never invent an issue key, summary, score, resolution, or URL.
+        - If an action says there is not enough evidence, say so plainly.
+        - Always say "likely cause", never "the cause".
+        - Keep responses under 200 words unless asked for detail.
+      conversationStarters:
+        - What caused MOBL-58?
+        - Show me the timeline for MOBL-58
+        - Any similar incidents to MOBL-58?
+      actions:
+        - get-blast-radius
+        - get-deployment-context
+        - get-similar-incidents
+
+  # Expose the actions as tools for user-created agents in Rovo Studio.
+  rovo:mcp:
+    - key: anvaya-mcp
+      name: ANVAYA MCP
+      tools:
+        - get-blast-radius
+        - get-deployment-context
+        - get-similar-incidents
+
+  function:
+    - key: scoreResolver
+      handler: index.handler
+    - key: incidentCreatedTrigger
+      handler: index.onIncidentCreated
+    - key: getBlastRadiusFunction
+      handler: index.getBlastRadiusAction
+    - key: getDeploymentFunction
+      handler: index.getDeploymentContextAction
+    - key: getSimilarFunction
+      handler: index.getSimilarIncidentsAction
+
+  # Precompute candidates when a Highest-priority Incident is created.
+  trigger:
+    - key: anvaya-highest-incident-created
+      function: incidentCreatedTrigger
+      events:
+        - avi:jira:created:issue
+      filter:
+        expression: |
+          event.issue.fields?.issueType?.name == 'Incident' &&
+          event.issue.fields?.priority?.name == 'Highest'
+        onError: IGNORE_AND_LOG
+
+resources:
+  - key: main
+    path: static/build
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - write:jira-work
+    - read:confluence-content.all
+    - search:confluence
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    # Incident-context providers read change artefacts from connected tools.
+    - read:graph:commit:external
+    - read:graph:pull-request:external
+    - read:graph:deployment:external
+    - read:graph:feature-flag:external
